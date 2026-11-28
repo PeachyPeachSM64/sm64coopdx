@@ -81,6 +81,9 @@ void djui_ctx_display_render(void) {
 #ifdef DEVELOPMENT
     if (!configCtxProfiler || sCtxDisplay == NULL) { return; }
 
+    u32 windowWidth, windowHeight;
+    gfx_get_dimensions(&windowWidth, &windowHeight);
+    djui_base_set_location(&sCtxDisplay->base, 0, ((f32) windowHeight / djui_gfx_get_scale()) - sCtxDisplay->base.height.value);
     djui_rect_render(&sCtxDisplay->base);
     djui_base_render(&sCtxDisplay->base);
 #endif
@@ -118,7 +121,6 @@ void djui_ctx_display_create(void) {
     djui_base_set_border_color(base, 0, 0, 0, 200);
     djui_base_set_border_width(base, 4);
     djui_base_set_padding(base, 4, 4, 4, 4);
-    djui_base_set_location(base, 0, 27.0f);
 
     {
         f64 offset = 4.0;

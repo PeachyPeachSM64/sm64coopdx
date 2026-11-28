@@ -197,7 +197,7 @@ static inline void gfx_opengl_upload_extended_combiner(void *ops, void *constant
     glBufferSubData(GL_UNIFORM_BUFFER, ops_offset + constants_offset + ops_stride, constants_stride, (void *) ((uintptr_t) constants + constants_offset));
 }
 
-static void gfx_opengl_upload_extended_combiners(struct GLShaderProgram *prg, const struct ExtendedCombiners *combiners) {
+static void gfx_opengl_upload_extended_combiners(UNUSED struct GLShaderProgram *prg, const struct ExtendedCombiners *combiners) {
     void *ops = gfx_shaders_get_extended_combiners_ops_data(combiners);
     void *constants = gfx_shaders_get_extended_combiners_constants_data(combiners);
     if (ops && constants) {
