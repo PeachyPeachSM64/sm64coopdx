@@ -26,18 +26,13 @@
 #include "gfx_rendering_api.h"
 #include "game/memory.h"
 
-#define VERTEX_RING_BUFFER 0
-#if VERTEX_RING_BUFFER
-#define VERTEX_RING_BUFFER_BATCHES 8
-#define VERTEX_BUFFER_LENGTH (MAX_BUFFERED_VERTS * VERTEX_RING_BUFFER_BATCHES)
-#endif
-
 struct GLShaderProgram {
     GLuint program;
     GLint *attrib_locations;
     GLint *uniform_locations;
-    struct ColorCombiner cc;
-    const struct ExtendedCombiner *ec[2];
+    GLuint *vao;
+    GLuint *ubo;
+    uint8_t cc_type;
 };
 
 struct GLTexture {
@@ -47,15 +42,14 @@ struct GLTexture {
 
 static struct {
     GLuint vbo;
-    GLuint vao;
-    GLuint ubo;
-#if VERTEX_RING_BUFFER
-    size_t vbo_offset;
-#endif
 
-    struct GLShaderProgram shader_program;
+    struct ColorCombiner cc;
+    const struct ExtendedCombiner *ec[2];
+
+    struct GLShaderProgram shader_programs[CC_TYPE_COUNT];
     struct ShaderUniforms uniforms;
     struct ExtendedCombiners combiners;
+    int program_to_load, program_loaded;
 
     struct GLTexture *textures[MAX_TEXTURES];
     struct GrowingArray *texture_cache;
@@ -76,15 +70,26 @@ static const GLenum GL_TYPES[] = {
  // Attributes //
 ////////////////
 
-static void gfx_opengl_vertex_array_locate_attribs(struct GLShaderProgram *prg) {
-    const size_t num_attribs = gfx_shaders_get_num_attribs();
+static void gfx_opengl_vertex_array_locate_attribs(struct GLShaderProgram *prg, bool alloc_vao) {
+    const size_t num_attribs = gfx_shaders_get_num_attribs(prg->cc_type);
     prg->attrib_locations = malloc(sizeof(*prg->attrib_locations) * num_attribs);
     if (!prg->attrib_locations) {
         sys_fatal("Cannot create attribute locations");
     }
 
+    if (alloc_vao) {
+        prg->vao = malloc(sizeof(*prg->vao));
+        if (!prg->vao) {
+            sys_fatal("Cannot create attributes VAO");
+        }
+        glGenVertexArrays(1, prg->vao);
+        glBindVertexArray(*prg->vao);
+    } else {
+        prg->vao = NULL;
+    }
+
     for (size_t i = 0; i < num_attribs; ++i) {
-        const struct ShaderDataProperties *attrib = gfx_shaders_get_attrib_properties(i);
+        const struct ShaderDataProperties *attrib = gfx_shaders_get_attrib_properties(i, prg->cc_type);
         prg->attrib_locations[i] = glGetAttribLocation(prg->program, attrib->name);
         if (prg->attrib_locations[i] == -1) {
             sys_fatal("Cannot locate attribute \"%s\" in vertex shader", attrib->name);
@@ -93,10 +98,10 @@ static void gfx_opengl_vertex_array_locate_attribs(struct GLShaderProgram *prg) 
 }
 
 static void gfx_opengl_vertex_array_set_attribs(struct GLShaderProgram *prg, size_t buffer_offset) {
-    const size_t num_attribs = gfx_shaders_get_num_attribs();
-    const size_t stride = gfx_shaders_get_attribs_stride();
+    const size_t num_attribs = gfx_shaders_get_num_attribs(prg->cc_type);
+    const size_t stride = gfx_shaders_get_attribs_stride(prg->cc_type);
     for (size_t i = 0; i < num_attribs; ++i) {
-        const struct ShaderDataProperties *attrib = gfx_shaders_get_attrib_properties(i);
+        const struct ShaderDataProperties *attrib = gfx_shaders_get_attrib_properties(i, prg->cc_type);
         for (size_t j = 0; j < attrib->count; ++j) {
             int index = prg->attrib_locations[i] + j;
             const GLenum type = GL_TYPES[attrib->type];
@@ -115,14 +120,14 @@ static void gfx_opengl_vertex_array_set_attribs(struct GLShaderProgram *prg, siz
 //////////////
 
 static void gfx_opengl_locate_uniforms(struct GLShaderProgram *prg) {
-    const size_t num_uniforms = gfx_shaders_get_num_uniforms();
+    const size_t num_uniforms = gfx_shaders_get_num_uniforms(prg->cc_type);
     prg->uniform_locations = malloc(sizeof(*prg->uniform_locations) * num_uniforms);
     if (!prg->uniform_locations) {
         sys_fatal("Cannot create uniform locations");
     }
 
     for (size_t i = 0; i < num_uniforms; ++i) {
-        const struct ShaderDataProperties *uniform = gfx_shaders_get_uniform_properties(i);
+        const struct ShaderDataProperties *uniform = gfx_shaders_get_uniform_properties(i, prg->cc_type);
         prg->uniform_locations[i] = glGetUniformLocation(prg->program, uniform->name);
         if (prg->uniform_locations[i] == -1) {
             sys_fatal("Cannot locate uniform \"%s\" in fragment shader", uniform->name);
@@ -134,23 +139,24 @@ static void gfx_opengl_locate_uniforms(struct GLShaderProgram *prg) {
     if (sampler_location == -1) {
         sys_fatal("Cannot locate uniform \"uTextures\" in fragment shader");
     }
-    for (int i = 0; i < MAX_TEXTURES; ++i) {
+    int num_textures = prg->cc_type == CC_TYPE_VANILLA ? 2 : MAX_TEXTURES;
+    for (int i = 0; i < num_textures; ++i) {
         glUniform1i(sampler_location + i, i);
     }
 }
 
-static void gfx_opengl_set_texture_uniforms(struct GLShaderProgram *prg, const int tile) {
-    if ((prg->cc.used_textures & USED_TEXTURE(tile)) && gl.textures[tile]) {
+static void gfx_opengl_set_texture_uniforms(const int tile) {
+    if ((gl.cc.used_textures & USED_TEXTURE(tile)) && gl.textures[tile]) {
         gfx_shaders_update_uniforms(&gl.uniforms, NULL, &gl.textures[tile]->properties, tile);
     }
 }
 
 static void gfx_opengl_upload_shader_uniforms(struct GLShaderProgram *prg, const struct ShaderUniforms *uniforms) {
-    void *data = gfx_shaders_get_uniforms_data(uniforms);
+    void *data = gfx_shaders_get_uniforms_data(uniforms, prg->cc_type);
     if (data) {
-        const size_t num_uniforms = gfx_shaders_get_num_uniforms();
+        const size_t num_uniforms = gfx_shaders_get_num_uniforms(prg->cc_type);
         for (size_t i = 0; i < num_uniforms; ++i) {
-            const struct ShaderDataProperties *uniform = gfx_shaders_get_uniform_properties(i);
+            const struct ShaderDataProperties *uniform = gfx_shaders_get_uniform_properties(i, prg->cc_type);
             GLint location = prg->uniform_locations[i];
             switch2 (uniform->type, uniform->components) {
                 case2 (SHADER_DATA_TYPE_INT32, 1): glUniform1iv(location, uniform->count, (int *) ((uintptr_t) data + uniform->offset)); break;
@@ -177,35 +183,43 @@ static void gfx_opengl_locate_extended_combiners(struct GLShaderProgram *prg) {
         sys_fatal("Cannot locate uniform block \"ExtendedCombinerBlock\" in fragment shader");
     }
 
+    prg->ubo = malloc(sizeof(*prg->ubo));
+    if (!prg->ubo) {
+        sys_fatal("Cannot create extended combiners UBO");
+    }
+
     const size_t ops_stride = gfx_shaders_get_extended_combiners_ops_stride();
     const size_t constants_stride = gfx_shaders_get_extended_combiners_constants_stride();
-    glGenBuffers(1, &gl.ubo);
-    glBindBuffer(GL_UNIFORM_BUFFER, gl.ubo);
+    glGenBuffers(1, prg->ubo);
+    glBindBuffer(GL_UNIFORM_BUFFER, *prg->ubo);
     glBufferData(GL_UNIFORM_BUFFER, (ops_stride + constants_stride) * 2, NULL, GL_STREAM_DRAW);
 
     GLuint binding_point_index = 0;
-    glBindBufferBase(GL_UNIFORM_BUFFER, binding_point_index, gl.ubo);
+    glBindBufferBase(GL_UNIFORM_BUFFER, binding_point_index, *prg->ubo);
     glUniformBlockBinding(prg->program, ubo_index, binding_point_index);
 }
 
-static inline void gfx_opengl_upload_extended_combiner(void *ops, void *constants, bool alpha) {
+static inline void gfx_opengl_upload_extended_combiner(struct GLShaderProgram *prg, void *ops, void *constants, bool alpha) {
     const size_t ops_stride = gfx_shaders_get_extended_combiners_ops_stride();
     const size_t constants_stride = gfx_shaders_get_extended_combiners_constants_stride();
     const size_t ops_offset = alpha * ops_stride;
     const size_t constants_offset = alpha * constants_stride;
+    glBindBuffer(GL_UNIFORM_BUFFER, *prg->ubo);
     glBufferSubData(GL_UNIFORM_BUFFER, ops_offset + constants_offset, ops_stride, (void *) ((uintptr_t) ops + ops_offset));
     glBufferSubData(GL_UNIFORM_BUFFER, ops_offset + constants_offset + ops_stride, constants_stride, (void *) ((uintptr_t) constants + constants_offset));
 }
 
-static void gfx_opengl_upload_extended_combiners(UNUSED struct GLShaderProgram *prg, const struct ExtendedCombiners *combiners) {
-    void *ops = gfx_shaders_get_extended_combiners_ops_data(combiners);
-    void *constants = gfx_shaders_get_extended_combiners_constants_data(combiners);
-    if (ops && constants) {
-        if (combiners->color) {
-            gfx_opengl_upload_extended_combiner(ops, constants, false);
-        }
-        if (combiners->alpha) {
-            gfx_opengl_upload_extended_combiner(ops, constants, true);
+static void gfx_opengl_upload_extended_combiners(struct GLShaderProgram *prg, const struct ExtendedCombiners *combiners) {
+    if (prg->ubo) {
+        void *ops = gfx_shaders_get_extended_combiners_ops_data(combiners);
+        void *constants = gfx_shaders_get_extended_combiners_constants_data(combiners);
+        if (ops && constants) {
+            if (combiners->color) {
+                gfx_opengl_upload_extended_combiner(prg, ops, constants, false);
+            }
+            if (combiners->alpha) {
+                gfx_opengl_upload_extended_combiner(prg, ops, constants, true);
+            }
         }
     }
 }
@@ -254,8 +268,12 @@ static const char GL_UBERSHADER_FRAG[] = {
     sys_fatal(message " (see terminal)"); \
 }
 
-static void gfx_opengl_load_ubershader(void) {
+static void gfx_opengl_load_ubershader(struct GLShaderProgram *prg, uint8_t cc_type, bool alloc_vao) {
     GLint success;
+
+    char cc_type_str[32];
+    snprintf(cc_type_str, sizeof(cc_type_str), "#define CC_TYPE %d\n", cc_type);
+    size_t cc_type_str_len = strlen(cc_type_str);
 
     //
     // Create and build vertex shader
@@ -263,10 +281,12 @@ static void gfx_opengl_load_ubershader(void) {
 
     const GLchar *vertex_sources[] = {
         GL_UBERSHADER_HEADER,
+        cc_type_str,
         GL_UBERSHADER_VERT,
     };
     const GLint vertex_lengths[] = {
         sizeof(GL_UBERSHADER_HEADER) - 1,
+        cc_type_str_len,
         sizeof(GL_UBERSHADER_VERT) - 1,
     };
 
@@ -284,10 +304,12 @@ static void gfx_opengl_load_ubershader(void) {
 
     const GLchar *fragment_sources[] = {
         GL_UBERSHADER_HEADER,
+        cc_type_str,
         GL_UBERSHADER_FRAG,
     };
     const GLint fragment_lengths[] = {
         sizeof(GL_UBERSHADER_HEADER) - 1,
+        cc_type_str_len,
         sizeof(GL_UBERSHADER_FRAG) - 1,
     };
 
@@ -313,17 +335,23 @@ static void gfx_opengl_load_ubershader(void) {
         fatal_error(Program, shader_program, "Program linkage failed");
     }
 
-    gl.shader_program.program = shader_program;
+    memset(prg, 0, sizeof(*prg));
+    prg->program = shader_program;
+    prg->cc_type = cc_type;
 
     // Set up attributes
-    gfx_opengl_vertex_array_locate_attribs(&gl.shader_program);
-    gfx_opengl_vertex_array_set_attribs(&gl.shader_program, 0);
+    gfx_opengl_vertex_array_locate_attribs(prg, alloc_vao);
+    gfx_opengl_vertex_array_set_attribs(prg, 0);
 
     // Set up uniforms
-    gfx_opengl_locate_uniforms(&gl.shader_program);
+    gfx_opengl_locate_uniforms(prg);
 
     // Set up extended combiners
-    gfx_opengl_locate_extended_combiners(&gl.shader_program);
+    if (cc_type == CC_TYPE_EXTENDED) {
+        gfx_opengl_locate_extended_combiners(prg);
+    } else {
+        prg->ubo = NULL;
+    }
 }
 
 static bool gfx_opengl_z_is_from_0_to_1(void) {
@@ -331,22 +359,20 @@ static bool gfx_opengl_z_is_from_0_to_1(void) {
 }
 
 static bool gfx_opengl_update_cc(struct ColorCombiner *cc) {
-    if (memcmp(&gl.shader_program.cc, cc, sizeof(*cc)) != 0) {
-        gl.shader_program.cc = *cc;
+    if (memcmp(&gl.cc, cc, sizeof(*cc)) != 0) {
+        gl.cc = *cc;
         return true;
     }
     return false;
 }
 
 static void gfx_opengl_update_uniforms(void) {
-    struct GLShaderProgram *prg = &gl.shader_program;
-
-    gfx_shaders_update_uniforms(&gl.uniforms, &prg->cc, NULL, 0);
+    gfx_shaders_update_uniforms(&gl.uniforms, &gl.cc, NULL, 0);
     for (int t = 0; t < MAX_TEXTURES; t++) {
-        gfx_opengl_set_texture_uniforms(prg, t);
+        gfx_opengl_set_texture_uniforms(t);
     }
-
-    gfx_shaders_update_extended_combiners(&gl.combiners, &prg->cc);
+    gfx_shaders_update_extended_combiners(&gl.combiners, &gl.cc);
+    gl.program_to_load = gl.cc.cc_type;
 }
 
 static GLuint gfx_opengl_new_texture(void) {
@@ -366,7 +392,7 @@ static void gfx_opengl_select_texture(int tile, GLuint texture_id) {
     gl.current_tile = tile;
     glActiveTexture(GL_TEXTURE0 + tile);
     glBindTexture(GL_TEXTURE_2D, gl.textures[tile]->gltex);
-    gfx_opengl_set_texture_uniforms(&gl.shader_program, tile);
+    gfx_opengl_set_texture_uniforms(tile);
 }
 
 static void gfx_opengl_upload_texture(const uint8_t *rgba32_buf, int width, int height) {
@@ -392,7 +418,7 @@ static void gfx_opengl_set_sampler_parameters(int tile, uint8_t filter, uint32_t
     gl.current_tile = tile;
     if (gl.textures[tile]) {
         gl.textures[tile]->properties.filter = filter;
-        gfx_opengl_set_texture_uniforms(&gl.shader_program, tile);
+        gfx_opengl_set_texture_uniforms(tile);
     }
 }
 
@@ -436,35 +462,34 @@ static void gfx_opengl_set_use_alpha(bool use_alpha) {
 
 static void gfx_opengl_draw_triangles(struct VertexAttribs *buf_vbo, size_t buf_vbo_len, size_t buf_vbo_num_tris) {
 
+    // Change program if needed
+    struct GLShaderProgram *prg = &gl.shader_programs[gl.program_to_load];
+    if (gl.program_loaded != gl.program_to_load) {
+        glUseProgram(prg->program);
+        if (prg->vao) {
+            glBindVertexArray(*prg->vao);
+        } else {
+            gfx_opengl_vertex_array_set_attribs(prg, 0);
+        }
+        gl.program_loaded = gl.program_to_load;
+    }
+
     // Set vertex buffer
-    void *data = gfx_shaders_get_attribs_data(buf_vbo, buf_vbo_len);
+    void *data = gfx_shaders_get_attribs_data(buf_vbo, buf_vbo_len, prg->cc_type);
     if (data) {
-        const size_t stride = gfx_shaders_get_attribs_stride();
-#if VERTEX_RING_BUFFER
-        if (gl.vbo_offset + buf_vbo_len > VERTEX_BUFFER_LENGTH) {
-            gl.vbo_offset = 0;
-        }
-        if (gl.vbo_offset == 0) {
-            glBufferData(GL_ARRAY_BUFFER, VERTEX_BUFFER_LENGTH * stride, NULL, GL_STREAM_DRAW);
-        }
-        size_t buffer_offset = gl.vbo_offset * stride;
-        gfx_opengl_vertex_array_set_attribs(&gl.shader_program, buffer_offset);
-        glBufferSubData(GL_ARRAY_BUFFER, buffer_offset, buf_vbo_len * stride, data);
-        gl.vbo_offset += buf_vbo_len;
-#else
+        const size_t stride = gfx_shaders_get_attribs_stride(prg->cc_type);
         glBufferData(GL_ARRAY_BUFFER, stride * buf_vbo_len, data, GL_STREAM_DRAW);
-#endif
     }
 
     // Upload uniforms if they changed since last draw
     if (gl.uniforms.dirty) {
-        gfx_opengl_upload_shader_uniforms(&gl.shader_program, &gl.uniforms);
+        gfx_opengl_upload_shader_uniforms(prg, &gl.uniforms);
         gl.uniforms.dirty = false;
     }
 
     // Upload extended combiners if they changed since the last draw
-    if (gl.combiners.dirty) {
-        gfx_opengl_upload_extended_combiners(&gl.shader_program, &gl.combiners);
+    if (gl.combiners.dirty && prg->cc_type == CC_TYPE_EXTENDED) {
+        gfx_opengl_upload_extended_combiners(prg, &gl.combiners);
         gl.combiners.dirty = false;
     }
 
@@ -480,7 +505,7 @@ static inline bool gl_version_is_supported(int major, int minor, bool is_es) {
 }
 
 static inline bool gl_get_version(int *major, int *minor, bool *is_es) {
-    const char *vstr = (const char *)glGetString(GL_VERSION);
+    const char *vstr = (const char *) glGetString(GL_VERSION);
     if (!vstr || !vstr[0]) return false;
 
     if (!strncmp(vstr, "OpenGL ES ", 10)) {
@@ -496,9 +521,10 @@ static inline bool gl_get_version(int *major, int *minor, bool *is_es) {
 
 static void gfx_opengl_init(void) {
 #if FOR_WINDOWS || defined(OSX_BUILD)
-    GLenum err;
-    if ((err = glewInit()) != GLEW_OK)
-        sys_fatal("Could not init GLEW:\n%s", glewGetErrorString(err));
+    GLenum rc = glewInit();
+    if (rc != GLEW_OK) {
+        sys_fatal("Could not init GLEW:\n%s", glewGetErrorString(rc));
+    }
 #endif
 
     // check GL version
@@ -511,19 +537,17 @@ static void gfx_opengl_init(void) {
 
     glGenBuffers(1, &gl.vbo);
     glBindBuffer(GL_ARRAY_BUFFER, gl.vbo);
-#if VERTEX_RING_BUFFER
-    gl.vbo_offset = 0;
-#endif
-
-    if (vmajor >= 3 && !is_es) {
-        glGenVertexArrays(1, &gl.vao);
-        glBindVertexArray(gl.vao);
-    }
 
     glDepthFunc(GL_LEQUAL);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    gfx_opengl_load_ubershader();
+    bool alloc_vao = (vmajor >= 3 && !is_es);
+    for (uint8_t cc_type = 0; cc_type < CC_TYPE_COUNT; ++cc_type) {
+        gfx_opengl_load_ubershader(&gl.shader_programs[cc_type], cc_type, alloc_vao);
+    }
+
+    gl.program_loaded = -1;
+    gl.program_to_load = CC_TYPE_VANILLA;
 }
 
 bool gfx_opengl_check_compatibility(void) {
@@ -542,7 +566,7 @@ static void gfx_opengl_on_resize(void) {
 
 static void gfx_opengl_start_frame(void) {
     // Reset color combiner to force a uniforms update on next update_cc
-    memset(&gl.shader_program.cc, 0, sizeof(gl.shader_program.cc));
+    memset(&gl.cc, 0, sizeof(gl.cc));
 
     glDisable(GL_SCISSOR_TEST);
     glDepthMask(GL_TRUE); // Must be set to clear Z-buffer

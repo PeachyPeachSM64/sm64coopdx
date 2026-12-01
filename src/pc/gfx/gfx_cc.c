@@ -191,6 +191,57 @@ void gfx_cc_update_features(struct ColorCombiner *cc) {
     uint8_t valid_textures = cc->used_textures;
     cc->shader_inputs = 0;
     cc->features = 0;
+    cc->cc_type = CC_TYPE_VANILLA;
+
+    // Determine shader inputs and features
+    for (int cycle = 0; cycle < (cc->use_2cycle ? 2 : 1); ++cycle)
+    for (int i = 0; i < 2; ++i) {
+        if ((i == 0 && !cc->skip_combiner_color) ||
+            (i == 1 && !cc->skip_combiner_alpha)) {
+            for (int j = 0; j < 4; ++j) {
+                uint8_t ccs = cc->ccs[cycle][i][j];
+                switch (ccs) {
+                    case CCS_PRIM:
+                    case CCS_PRIMA:
+                        cc->shader_inputs |= SHADER_INPUT_PRIMITIVE;
+                        break;
+                    case CCS_SHADE:
+                    case CCS_SHADEA:
+                        cc->shader_inputs |= SHADER_INPUT_SHADE;
+                        break;
+                    case CCS_ENV:
+                    case CCS_ENVA:
+                        cc->shader_inputs |= SHADER_INPUT_ENVIRONMENT;
+                        break;
+                    case CCS_LOD:
+                        cc->shader_inputs |= SHADER_INPUT_LOD;
+                        break;
+                    case CCS_NOISE:
+                        cc->use_noise = TRUE;
+                        break;
+                    case CCS_AMBIENT:
+                        cc->shader_inputs |= SHADER_INPUT_AMBIENT;
+                        cc->cc_type = CC_TYPE_FULL;
+                        break;
+                    default:
+                        if (ccs >= CCS_LIGHT_FIRST && ccs <= CCS_LIGHT_LAST) {
+                            cc->shader_inputs |= SHADER_INPUT_LIGHTS;
+                            cc->cc_type = CC_TYPE_FULL;
+                            break;
+                        }
+                        if (ccs >= CCS_TEXEL_FIRST && ccs <= CCS_TEXEL_LAST) {
+                            int texture_index = (ccs - CCS_TEXEL_FIRST) / 2;
+                            cc->used_textures |= USED_TEXTURE(texture_index);
+                            if (texture_index >= 2) {
+                                cc->cc_type = CC_TYPE_FULL;
+                            }
+                            break;
+                        }
+                        break;
+                }
+            }
+        }
+    }
 
     // Enable extended combiners
     cc->use_ext_color = cc->skip_combiner_color = (cc->ec[0] != NULL);
@@ -199,6 +250,7 @@ void gfx_cc_update_features(struct ColorCombiner *cc) {
     for (int i = 0; i < (cc->ext_color_alpha_same ? 1 : 2); ++i) {
         const struct ExtendedCombiner *ec = cc->ec[i];
         if (ec != NULL) {
+            cc->cc_type = CC_TYPE_EXTENDED;
             for (const uint8_t *op = ec->ops; *op != CC_EXT_TERM; op++) {
                 switch (*op) {
                     case CC_EXT_COMBINED:
@@ -235,50 +287,6 @@ void gfx_cc_update_features(struct ColorCombiner *cc) {
                         }
                         if (*op >= CC_EXT_TEXEL_FIRST && *op < CC_EXT_TEXEL_LAST) {
                             cc->used_textures |= USED_TEXTURE((*op - CC_EXT_TEXEL_FIRST) / 2);
-                            break;
-                        }
-                        break;
-                }
-            }
-        }
-    }
-
-    // Determine shader inputs and features
-    for (int cycle = 0; cycle < (cc->use_2cycle ? 2 : 1); ++cycle)
-    for (int i = 0; i < 2; ++i) {
-        if ((i == 0 && !cc->skip_combiner_color) ||
-            (i == 1 && !cc->skip_combiner_alpha)) {
-            for (int j = 0; j < 4; ++j) {
-                uint8_t ccs = cc->ccs[cycle][i][j];
-                switch (ccs) {
-                    case CCS_PRIM:
-                    case CCS_PRIMA:
-                        cc->shader_inputs |= SHADER_INPUT_PRIMITIVE;
-                        break;
-                    case CCS_SHADE:
-                    case CCS_SHADEA:
-                        cc->shader_inputs |= SHADER_INPUT_SHADE;
-                        break;
-                    case CCS_ENV:
-                    case CCS_ENVA:
-                        cc->shader_inputs |= SHADER_INPUT_ENVIRONMENT;
-                        break;
-                    case CCS_LOD:
-                        cc->shader_inputs |= SHADER_INPUT_LOD;
-                        break;
-                    case CCS_NOISE:
-                        cc->use_noise = TRUE;
-                        break;
-                    case CCS_AMBIENT:
-                        cc->shader_inputs |= SHADER_INPUT_AMBIENT;
-                        break;
-                    default:
-                        if (ccs >= CCS_LIGHT_FIRST && ccs <= CCS_LIGHT_LAST) {
-                            cc->shader_inputs |= SHADER_INPUT_LIGHTS;
-                            break;
-                        }
-                        if (ccs >= CCS_TEXEL_FIRST && ccs <= CCS_TEXEL_LAST) {
-                            cc->used_textures |= USED_TEXTURE((ccs - CCS_TEXEL_FIRST) / 2);
                             break;
                         }
                         break;

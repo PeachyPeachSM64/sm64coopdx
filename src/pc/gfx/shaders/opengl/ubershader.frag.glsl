@@ -20,10 +20,12 @@ in vec4 vPrimitive;
 in vec4 vShade;
 in vec4 vEnvironment;
 in vec4 vLod;
-in vec4 vAmbient;
-in vec4 vLights[MAX_ACTIVE_LIGHTS];
 in vec4 vFog;
 in vec2 vLightMap;
+#ifndef VANILLA_COMBINERS
+in vec4 vAmbient;
+in vec4 vLights[MAX_ACTIVE_LIGHTS];
+#endif
 
 // Uniforms (packed)
 uniform ivec4 uCCS;
@@ -46,15 +48,6 @@ uniform vec4 uShaderFlagValues[PACKED_4(SHADER_FLAG_MAX)];
 // Textures
 uniform sampler2D uTextures[MAX_TEXTURES];
 
-// Extended combiners
-struct ExtendedCombiner {
-    ivec4 ops[PACKED_16(CC_EXT_MAX_OPS)];
-    vec4 constants[CC_EXT_MAX_CONSTANTS];
-};
-layout(std140) uniform ExtendedCombinerBlock {
-    ExtendedCombiner uExtCC[2];
-};
-
 //
 // Color combiner
 //
@@ -76,8 +69,16 @@ vec4 ccs_to_vec4(in vec4 texel, in int ccs) {
         case CCS_ENVA:      return vEnvironment.aaaa;
         case CCS_LOD:       return vLod;
         case CCS_NOISE:     return gNoise;
+#ifdef VANILLA_COMBINERS
+        case CCS_TEXEL0:    return gTexColors[0];
+        case CCS_TEXEL0A:   return gTexColors[0].aaaa;
+        case CCS_TEXEL1:    return gTexColors[1];
+        case CCS_TEXEL1A:   return gTexColors[1].aaaa;
+#else
         case CCS_AMBIENT:   return vAmbient;
+#endif
     }
+#ifndef VANILLA_COMBINERS
     if (ccs >= CCS_LIGHT_FIRST && ccs <= CCS_LIGHT_LAST) {
         int i = ccs - CCS_LIGHT_FIRST;
         return ((i & 1) == 0 ?
@@ -90,6 +91,7 @@ vec4 ccs_to_vec4(in vec4 texel, in int ccs) {
                 gTexColors[i >> 1] :
                 gTexColors[i >> 1].aaaa);
     }
+#endif
     return vec4(0);
 }
 
@@ -130,6 +132,16 @@ vec4 combine_colors(in vec4 texel, in int ABCD) {
 //
 // Extended combiner
 //
+
+#ifdef EXTENDED_COMBINERS
+
+struct ExtendedCombiner {
+    ivec4 ops[PACKED_16(CC_EXT_MAX_OPS)];
+    vec4 constants[CC_EXT_MAX_CONSTANTS];
+};
+layout(std140) uniform ExtendedCombinerBlock {
+    ExtendedCombiner uExtCC[2];
+};
 
 // Note: in GLSL, declaring these as global helps reducing GPU register pressure
 vec4 sStack[CC_EXT_STACK_SIZE];
@@ -263,6 +275,8 @@ vec4 combine_colors_ext(in vec4 texel, in int alpha) {
     return vec4(0);    
 }
 
+#endif
+
 //
 // Global shader effects
 //
@@ -378,11 +392,16 @@ void main() {
     bool useLightMap       = CCF_HAS_FLAG(LIGHT_MAP);
     bool worldGeometry     = CCF_HAS_FLAG(WORLD_GEOMETRY);
     bool useNoise          = CCF_HAS_FLAG(USE_NOISE);
+#ifdef EXTENDED_COMBINERS
     bool useExtColor       = CCF_HAS_FLAG(USE_EXT_COLOR);
     bool useExtAlpha       = CCF_HAS_FLAG(USE_EXT_ALPHA);
     bool extColorAlphaSame = CCF_HAS_FLAG(EXT_COLOR_ALPHA_SAME);
     bool skipColor         = CCF_HAS_FLAG(SKIP_COMBINER_COLOR);
     bool skipAlpha         = CCF_HAS_FLAG(SKIP_COMBINER_ALPHA);
+#else
+    bool skipColor         = false;
+    bool skipAlpha         = false;
+#endif
 
     // Tex colors
     for (int i = 0; i < MAX_TEXTURES; ++i) {
@@ -434,6 +453,8 @@ void main() {
     }
     texel = clamp(texel, 0.0, 1.0);
 
+#ifdef EXTENDED_COMBINERS
+
     // Extended combiners
     if (extColorAlphaSame) {
         texel = combine_colors_ext(texel, 0);
@@ -445,6 +466,8 @@ void main() {
             texel.a = combine_colors_ext(texel, 1).a;
         }
     }
+
+#endif
 
     // Tex edge alpha
     if (texEdge && useAlpha) {

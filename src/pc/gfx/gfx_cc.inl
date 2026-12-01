@@ -99,3 +99,30 @@ REPEAT_FROM_0(CCS_TEXEL, MAX_TEXTURES)
 #define CCF_USED_TEXTURE            13 // must be last
 
 #define USED_TEXTURE(i)  (1 << (i))
+
+//
+// Combiner types
+//
+
+#define CC_TYPE_VANILLA     0  // Limited sources, 2 textures, no lights
+#define CC_TYPE_FULL        1  // All sources available, MAX_TEXTURES textures, ambient + MAX_ACTIVE_LIGHTS lights
+#define CC_TYPE_EXTENDED    2  // Full mode + extended combiners
+#define CC_TYPE_COUNT       3
+
+#ifdef SHADER_CODE
+# if CC_TYPE == CC_TYPE_VANILLA
+#  define VANILLA_COMBINERS
+#  undef MAX_TEXTURES
+#  define MAX_TEXTURES 2
+#  define CCS_TEXEL0   (CCS_TEXEL_FIRST + 0)
+#  define CCS_TEXEL0A  (CCS_TEXEL_FIRST + 1)
+#  define CCS_TEXEL1   (CCS_TEXEL_FIRST + 2)
+#  define CCS_TEXEL1A  (CCS_TEXEL_FIRST + 3)
+# elif CC_TYPE == CC_TYPE_FULL
+// not vanilla, but not extended
+# elif CC_TYPE == CC_TYPE_EXTENDED
+#  define EXTENDED_COMBINERS
+# else
+#  error "Invalid CC type"
+# endif
+#endif

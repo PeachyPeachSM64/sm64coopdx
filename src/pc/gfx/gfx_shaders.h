@@ -42,10 +42,10 @@ struct VertexAttribs {
     uint16_t light_map[2];
 };
 
-const struct ShaderDataProperties *gfx_shaders_get_attrib_properties(size_t attrib);
-size_t gfx_shaders_get_num_attribs();
-void *gfx_shaders_get_attribs_data(const struct VertexAttribs *attribs, size_t count);
-size_t gfx_shaders_get_attribs_stride();
+const struct ShaderDataProperties *gfx_shaders_get_attrib_properties(size_t attrib, uint8_t cc_type);
+size_t gfx_shaders_get_num_attribs(uint8_t cc_type);
+void *gfx_shaders_get_attribs_data(const struct VertexAttribs *attribs, size_t count, uint8_t cc_type);
+size_t gfx_shaders_get_attribs_stride(uint8_t cc_type);
 
 //
 // Uniforms
@@ -66,10 +66,10 @@ struct ShaderUniforms {
     bool dirty;
 };
 
-const struct ShaderDataProperties *gfx_shaders_get_uniform_properties(size_t uniform);
-size_t gfx_shaders_get_num_uniforms();
-void *gfx_shaders_get_uniforms_data(const struct ShaderUniforms *uniforms);
-size_t gfx_shaders_get_uniforms_stride();
+const struct ShaderDataProperties *gfx_shaders_get_uniform_properties(size_t uniform, uint8_t cc_type);
+size_t gfx_shaders_get_num_uniforms(uint8_t cc_type);
+void *gfx_shaders_get_uniforms_data(const struct ShaderUniforms *uniforms, uint8_t cc_type);
+size_t gfx_shaders_get_uniforms_stride(uint8_t cc_type);
 void gfx_shaders_update_uniforms(struct ShaderUniforms *uniforms, const struct ColorCombiner *cc, const struct TextureProperties *texture, uint8_t tile);
 
 //

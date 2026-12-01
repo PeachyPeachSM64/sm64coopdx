@@ -5,6 +5,8 @@
 // `SHADER_CODE` is defined only inside shaders.
 //
 
+#if !defined(SHADER_CODE) || defined(EXTENDED_COMBINERS)
+
 #if defined(SHADER_CODE) || defined(DEFINE_CC_EXT_CONSTANTS)
 
 #define CC_EXT_MAX_OPS          128  // includes terminator
@@ -174,3 +176,5 @@ CC_EXT_FUNCTION(16, CEIL, 1)
 #undef CC_EXT_VALUE
 #undef CC_EXT_OPERATOR
 #undef CC_EXT_FUNCTION
+
+#endif

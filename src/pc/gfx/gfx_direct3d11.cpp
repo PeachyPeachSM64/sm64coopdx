@@ -110,11 +110,11 @@ static const DXGI_FORMAT D3D11_ATTRIB_TYPES[][4] = {
 
 static size_t gfx_d3d11_get_input_element_desc_size() {
     size_t size = 0;
-    const size_t num_attribs = gfx_shaders_get_num_attribs();
-    for (size_t i = 0; i < num_attribs; ++i) {
-        const struct ShaderDataProperties *attrib = gfx_shaders_get_attrib_properties(i);
-        size += attrib->count;
-    }
+    // const size_t num_attribs = gfx_shaders_get_num_attribs();
+    // for (size_t i = 0; i < num_attribs; ++i) {
+    //     const struct ShaderDataProperties *attrib = gfx_shaders_get_attrib_properties(i);
+    //     size += attrib->count;
+    // }
     return size;
 }
 
@@ -123,21 +123,21 @@ static void gfx_d3d11_create_input_layout(D3D11ShaderProgram *prg, const void *v
     D3D11_INPUT_ELEMENT_DESC *ied = new D3D11_INPUT_ELEMENT_DESC[ied_size];
     ThrowIfFailed(ied != nullptr ? 0 : -1, gfx_window_dxgi_get_h_wnd(), "Failed to create input layout.");
 
-    const size_t num_attribs = gfx_shaders_get_num_attribs();
-    for (size_t i = 0, k = 0; i < num_attribs; ++i) {
-        const struct ShaderDataProperties *attrib = gfx_shaders_get_attrib_properties(i);
-        for (size_t j = 0; j < attrib->count; ++j) {
-            ied[k++] = {
-                .SemanticName = attrib->name,
-                .SemanticIndex = (UINT) j,
-                .Format = D3D11_ATTRIB_TYPES[attrib->type][attrib->components - 1],
-                .InputSlot = 0,
-                .AlignedByteOffset = (UINT) (attrib->offset + j * attrib->stride),
-                .InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA,
-                .InstanceDataStepRate = 0,
-            };
-        }
-    }
+    // const size_t num_attribs = gfx_shaders_get_num_attribs();
+    // for (size_t i = 0, k = 0; i < num_attribs; ++i) {
+    //     const struct ShaderDataProperties *attrib = gfx_shaders_get_attrib_properties(i);
+    //     for (size_t j = 0; j < attrib->count; ++j) {
+    //         ied[k++] = {
+    //             .SemanticName = attrib->name,
+    //             .SemanticIndex = (UINT) j,
+    //             .Format = D3D11_ATTRIB_TYPES[attrib->type][attrib->components - 1],
+    //             .InputSlot = 0,
+    //             .AlignedByteOffset = (UINT) (attrib->offset + j * attrib->stride),
+    //             .InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA,
+    //             .InstanceDataStepRate = 0,
+    //         };
+    //     }
+    // }
 
     ThrowIfFailed(d3d.device->CreateInputLayout(ied, ied_size, vs_ptr, vs_size, prg->input_layout.GetAddressOf()));
     delete[] ied;
@@ -247,15 +247,16 @@ static void gfx_d3d11_update_constant_buffer(ComPtr<ID3D11Buffer> &buffer, Updat
 //////////////
 
 static size_t gfx_d3d11_locate_uniforms(D3D11ShaderProgram *prg, ID3DBlob *ps) {
-    const size_t num_uniforms = gfx_shaders_get_num_uniforms();
-    const char **uniforms = (const char **) malloc(sizeof(const char *) * num_uniforms);
-    for (size_t i = 0; i < num_uniforms; ++i) {
-        const struct ShaderDataProperties *uniform = gfx_shaders_get_uniform_properties(i);
-        uniforms[i] = uniform->name;
-    }
-    size_t uniforms_size = gfx_d3d11_locate_constant_buffer(ps, "ShaderUniforms", uniforms, num_uniforms, &prg->uniform_locations);
-    free(uniforms);
-    return uniforms_size;
+    // const size_t num_uniforms = gfx_shaders_get_num_uniforms();
+    // const char **uniforms = (const char **) malloc(sizeof(const char *) * num_uniforms);
+    // for (size_t i = 0; i < num_uniforms; ++i) {
+    //     const struct ShaderDataProperties *uniform = gfx_shaders_get_uniform_properties(i);
+    //     uniforms[i] = uniform->name;
+    // }
+    // size_t uniforms_size = gfx_d3d11_locate_constant_buffer(ps, "ShaderUniforms", uniforms, num_uniforms, &prg->uniform_locations);
+    // free(uniforms);
+    // return uniforms_size;
+    return 0;
 }
 
 static void gfx_d3d11_set_texture_uniforms(D3D11ShaderProgram *prg, int tile) {
@@ -269,18 +270,18 @@ static void gfx_d3d11_set_texture_uniforms(D3D11ShaderProgram *prg, int tile) {
 }
 
 static void gfx_d3d11_upload_shader_uniforms(D3D11ShaderProgram *prg, D3D11ConstantBuffer<struct ShaderUniforms> *uniforms) {
-    void *data = gfx_shaders_get_uniforms_data(&uniforms->data);
-    if (data) {
-        gfx_d3d11_update_constant_buffer(uniforms->buffer, [&data, &prg](auto upload) {
-            const size_t num_uniforms = gfx_shaders_get_num_uniforms();
-            for (size_t i = 0; i < num_uniforms; ++i) {
-                const struct ShaderDataProperties *uniform = gfx_shaders_get_uniform_properties(i);
-                for (size_t j = 0; j < uniform->count; ++j) {
-                    upload(prg->uniform_locations[i], j, uniform->offset, j, uniform->stride, data);
-                }
-            }
-        });
-    }
+    // void *data = gfx_shaders_get_uniforms_data(&uniforms->data);
+    // if (data) {
+    //     gfx_d3d11_update_constant_buffer(uniforms->buffer, [&data, &prg](auto upload) {
+    //         const size_t num_uniforms = gfx_shaders_get_num_uniforms();
+    //         for (size_t i = 0; i < num_uniforms; ++i) {
+    //             const struct ShaderDataProperties *uniform = gfx_shaders_get_uniform_properties(i);
+    //             for (size_t j = 0; j < uniform->count; ++j) {
+    //                 upload(prg->uniform_locations[i], j, uniform->offset, j, uniform->stride, data);
+    //             }
+    //         }
+    //     });
+    // }
 }
 
   ////////////////////////
@@ -359,17 +360,17 @@ static void gfx_d3d11_load_ubershader(void) {
     d3d.context->IASetInputLayout(prg->input_layout.Get());
 
     // Create main vertex buffer
-    const size_t stride = gfx_shaders_get_attribs_stride();
-    D3D11_BUFFER_DESC vertex_buffer_desc = {};
-    vertex_buffer_desc.Usage = D3D11_USAGE_DYNAMIC;
-    vertex_buffer_desc.ByteWidth = stride * VERTEX_BUFFER_LENGTH;
-    vertex_buffer_desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    vertex_buffer_desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    vertex_buffer_desc.MiscFlags = 0;
+    // const size_t stride = gfx_shaders_get_attribs_stride();
+    // D3D11_BUFFER_DESC vertex_buffer_desc = {};
+    // vertex_buffer_desc.Usage = D3D11_USAGE_DYNAMIC;
+    // vertex_buffer_desc.ByteWidth = stride * VERTEX_BUFFER_LENGTH;
+    // vertex_buffer_desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    // vertex_buffer_desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    // vertex_buffer_desc.MiscFlags = 0;
 
-    ThrowIfFailed(d3d.device->CreateBuffer(&vertex_buffer_desc, nullptr, d3d.vertex_buffer.GetAddressOf()),
-                  gfx_window_dxgi_get_h_wnd(), "Failed to create vertex buffer.");
-    d3d.vertex_buffer_offset = 0;
+    // ThrowIfFailed(d3d.device->CreateBuffer(&vertex_buffer_desc, nullptr, d3d.vertex_buffer.GetAddressOf()),
+    //               gfx_window_dxgi_get_h_wnd(), "Failed to create vertex buffer.");
+    // d3d.vertex_buffer_offset = 0;
 
     // Set up uniforms
     size_t uniforms_size = gfx_d3d11_locate_uniforms(prg, ps.Get());
@@ -747,41 +748,41 @@ static void gfx_d3d11_set_use_alpha(bool use_alpha) {
 
 static void gfx_d3d11_draw_triangles(struct VertexAttribs *buf_vbo, size_t buf_vbo_len, size_t buf_vbo_num_tris) {
 
-    // Set vertex buffer data
-    void *data = gfx_shaders_get_attribs_data(buf_vbo, buf_vbo_len);
-    if (data) {
-        D3D11_MAPPED_SUBRESOURCE ms;
-        if (d3d.vertex_buffer_offset + buf_vbo_len > VERTEX_BUFFER_LENGTH) {
-            d3d.vertex_buffer_offset = 0;
-        }
+    // // Set vertex buffer data
+    // void *data = gfx_shaders_get_attribs_data(buf_vbo, buf_vbo_len);
+    // if (data) {
+    //     D3D11_MAPPED_SUBRESOURCE ms;
+    //     if (d3d.vertex_buffer_offset + buf_vbo_len > VERTEX_BUFFER_LENGTH) {
+    //         d3d.vertex_buffer_offset = 0;
+    //     }
 
-        uint32_t stride = gfx_shaders_get_attribs_stride();
-        ThrowIfFailed(d3d.context->Map(d3d.vertex_buffer.Get(), 0, d3d.vertex_buffer_offset == 0 ? D3D11_MAP_WRITE_DISCARD : D3D11_MAP_WRITE_NO_OVERWRITE, 0, &ms));
-        memcpy((void *) ((uintptr_t) ms.pData + d3d.vertex_buffer_offset * stride), data, buf_vbo_len * stride);
-        d3d.context->Unmap(d3d.vertex_buffer.Get(), 0);
+    //     uint32_t stride = gfx_shaders_get_attribs_stride();
+    //     ThrowIfFailed(d3d.context->Map(d3d.vertex_buffer.Get(), 0, d3d.vertex_buffer_offset == 0 ? D3D11_MAP_WRITE_DISCARD : D3D11_MAP_WRITE_NO_OVERWRITE, 0, &ms));
+    //     memcpy((void *) ((uintptr_t) ms.pData + d3d.vertex_buffer_offset * stride), data, buf_vbo_len * stride);
+    //     d3d.context->Unmap(d3d.vertex_buffer.Get(), 0);
 
-        uint32_t offset = d3d.vertex_buffer_offset * stride;
-        d3d.context->IASetVertexBuffers(0, 1, d3d.vertex_buffer.GetAddressOf(), &stride, &offset);
-        d3d.vertex_buffer_offset += buf_vbo_len;
-    }
+    //     uint32_t offset = d3d.vertex_buffer_offset * stride;
+    //     d3d.context->IASetVertexBuffers(0, 1, d3d.vertex_buffer.GetAddressOf(), &stride, &offset);
+    //     d3d.vertex_buffer_offset += buf_vbo_len;
+    // }
 
-    // Upload uniforms if they changed since the last draw
-    if (d3d.uniforms.data.dirty) {
-        gfx_d3d11_upload_shader_uniforms(&d3d.shader_program, &d3d.uniforms);
-        d3d.uniforms.data.dirty = false;
-    }
+    // // Upload uniforms if they changed since the last draw
+    // if (d3d.uniforms.data.dirty) {
+    //     gfx_d3d11_upload_shader_uniforms(&d3d.shader_program, &d3d.uniforms);
+    //     d3d.uniforms.data.dirty = false;
+    // }
 
-    // Upload extended combiners if they changed since the last draw
-    if (d3d.combiners.data.dirty) {
-        gfx_d3d11_upload_extended_combiners(&d3d.shader_program, &d3d.combiners);
-        d3d.combiners.data.dirty = false;
-    }
+    // // Upload extended combiners if they changed since the last draw
+    // if (d3d.combiners.data.dirty) {
+    //     gfx_d3d11_upload_extended_combiners(&d3d.shader_program, &d3d.combiners);
+    //     d3d.combiners.data.dirty = false;
+    // }
 
-    // Draw triangles
-    if (data) {
-        d3d.context->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        d3d.context->Draw(buf_vbo_num_tris * 3, 0);
-    }
+    // // Draw triangles
+    // if (data) {
+    //     d3d.context->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    //     d3d.context->Draw(buf_vbo_num_tris * 3, 0);
+    // }
 }
 
 static void gfx_d3d11_on_resize(void) {

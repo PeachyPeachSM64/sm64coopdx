@@ -49,6 +49,7 @@ struct ColorCombiner {
     };
     union {
         struct {
+            uint8_t cc_type              : 2;
             uint8_t use_noise            : 1;
             uint8_t use_ext_color        : 1;
             uint8_t use_ext_alpha        : 1;
